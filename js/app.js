@@ -734,7 +734,7 @@
     });
   }
 
-  const LYRICS_CACHE_KEY = 'bows_lyrics_cache_v1';
+  const LYRICS_CACHE_KEY = 'bows_lyrics_cache_v2';
   function getLyricsCache() {
     try { return JSON.parse(localStorage.getItem(LYRICS_CACHE_KEY) || '{}'); } catch { return {}; }
   }
@@ -746,9 +746,12 @@
     } catch { /* ignore */ }
   }
 
+  function normStr(s) {
+    return (s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
   function normalizeTamilTitle(t) {
-    return t
-      .toLowerCase()
+    return normStr(t)
       .replace(/aa/g, 'a')
       .replace(/ee/g, 'i')
       .replace(/oo/g, 'u')
@@ -759,12 +762,40 @@
       .replace(/(.)\1+/g, '$1');
   }
 
-  async function queryLrcLib(url, signal) {
+  function scoreLrcItem(item, song) {
+    const it = normStr(item.trackName);
+    const ia = normStr(item.artistName);
+    const ial = normStr(item.albumName);
+    const st = normStr(song.title);
+    const stTa = normalizeTamilTitle(song.title);
+    const sm = normStr(song.movie);
+    const artists = song.artist.split(',').map((a) => normStr(a)).filter((a) => a && a !== 'need verification');
+    let sc = 0;
+    if (it === st || normalizeTamilTitle(it) === stTa) sc += 50;
+    else if (it.includes(st) || st.includes(it) || normalizeTamilTitle(it).includes(stTa)) sc += 25;
+    else return -100;
+    if (sm && sm !== 'independent single' && (ial.includes(sm) || sm.includes(ial))) sc += 40;
+    if (artists.some((a) => ia.includes(a) || a.split(' ').some((w) => w.length > 3 && ia.includes(w)))) sc += 35;
+    if (item.syncedLyrics) sc += 10;
+    return sc;
+  }
+
+  async function queryLrcLib(url, song, signal) {
     const res = await fetch(url, { signal });
     if (!res.ok) return null;
     const items = await res.json();
     if (!Array.isArray(items) || !items.length) return null;
-    return items.find((x) => x.syncedLyrics) || items.find((x) => x.plainLyrics) || null;
+    let best = null;
+    let bestSc = -1;
+    for (const it of items) {
+      if (!it.syncedLyrics && !it.plainLyrics) continue;
+      const sc = scoreLrcItem(it, song);
+      if (sc > bestSc) {
+        bestSc = sc;
+        best = it;
+      }
+    }
+    return bestSc >= 50 ? best : null;
   }
 
   async function fetchLyricsForTrack(track) {
@@ -776,6 +807,14 @@
     if (state.customLyrics[track.id]) {
       parsedLyrics = parseLRC(state.customLyrics[track.id]);
       if (status) status.textContent = 'Custom Lyrics';
+      renderLyrics();
+      return;
+    }
+
+    if (typeof BUNDLED_LYRICS !== 'undefined' && BUNDLED_LYRICS[track.id]) {
+      const b = BUNDLED_LYRICS[track.id];
+      parsedLyrics = parseLRC(b.text);
+      if (status) status.textContent = b.label || 'Synced Lyrics';
       renderLyrics();
       return;
     }
@@ -810,7 +849,7 @@
       let best = null;
       for (const url of queries) {
         if (signal.aborted) return;
-        best = await queryLrcLib(url, signal);
+        best = await queryLrcLib(url, track, signal);
         if (best) break;
       }
 
