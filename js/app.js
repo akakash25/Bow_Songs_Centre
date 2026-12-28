@@ -181,6 +181,8 @@
   let lyricsOffset = 0;
   let activeLyricIdx = -1;
   let editingLyricsTrackId = null;
+  let lyricsAbortCtrl = null;
+  let preloadTimer = null;
 
   // A-B Loop & Timers
   let abA = null;
@@ -533,6 +535,17 @@
   // =========================================================================
   // Playback & Preloading
   // =========================================================================
+  function cancelPreload() {
+    if (preloadTimer) {
+      clearTimeout(preloadTimer);
+      preloadTimer = null;
+    }
+    if (preloaderAudio && preloaderAudio.src) {
+      preloaderAudio.removeAttribute('src');
+      preloaderAudio.load();
+    }
+  }
+
   function preloadNextSong() {
     if (!SONGS.length || currentTrackIndex < 0) return;
     const nextIdx = getNextTrackIndex();
@@ -571,7 +584,9 @@
     retryCount = 0;
     abA = null;
     abB = null;
-    updateABUI();
+
+    // Free all network bandwidth for the newly selected track immediately
+    cancelPreload();
 
     audio.src = track.src;
     audio.playbackRate = state.speed || 1;
@@ -581,11 +596,12 @@
     const p = audio.play();
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
-        if (err && err.name === 'AbortError') return; // Ignore rapid track switching
+        if (err && err.name === 'AbortError') return;
       });
     }
 
-    // Stats & Recent
+    // Update UI & stats after starting audio request
+    updateABUI();
     state.playCounts[track.id] = (state.playCounts[track.id] || 0) + 1;
     state.recent = [track.id, ...state.recent.filter((x) => x !== track.id)].slice(0, 30);
     saveState();
@@ -593,9 +609,13 @@
     updateNowPlayingUI(track);
     updateMediaSession(track);
     fetchLyricsForTrack(track);
-    preloadNextSong();
     renderSongs();
     renderCounts();
+
+    // Only preload next track after active track has buffered/started (avoid bandwidth contention)
+    preloadTimer = setTimeout(() => {
+      if (audio.readyState >= 2) preloadNextSong();
+    }, 3500);
   }
 
   function togglePlayPause() {
@@ -717,13 +737,16 @@
       return;
     }
 
+    if (lyricsAbortCtrl) lyricsAbortCtrl.abort();
+    lyricsAbortCtrl = new AbortController();
+
     if (status) status.textContent = 'Searching LRCLIB...';
     parsedLyrics = [];
     renderLyrics('Loading lyrics...');
 
     try {
       const q = encodeURIComponent(`${track.title} ${track.movie}`);
-      const res = await fetch(`https://lrclib.net/api/search?q=${q}`);
+      const res = await fetch(`https://lrclib.net/api/search?q=${q}`, { signal: lyricsAbortCtrl.signal });
       if (!res.ok) throw new Error('LRCLIB error');
       const items = await res.json();
       if (currentTrackIndex < 0 || SONGS[currentTrackIndex].id !== track.id) return;
@@ -741,7 +764,8 @@
         if (status) status.textContent = 'No lyrics found';
         renderLyrics('No synced lyrics found on LRCLIB. Click the edit icon to paste or import a .lrc file!');
       }
-    } catch {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
       if (status) status.textContent = 'Offline / Unavailable';
       renderLyrics('Could not reach LRCLIB. You can still paste or import custom .lrc lyrics.');
     }
@@ -1778,9 +1802,16 @@
       else if (e.key === '?') $('shortcuts-dialog').showModal();
     });
 
-    // Audio Element Events (with AbortError & auto-retry once on transient stall)
+    // Audio Element Events (fast start, silent recovery, no error toast)
     audio.addEventListener('play', updatePlayStateIcons);
     audio.addEventListener('pause', updatePlayStateIcons);
+    audio.addEventListener('canplaythrough', () => {
+      if (preloadTimer) {
+        clearTimeout(preloadTimer);
+        preloadTimer = null;
+      }
+      preloadNextSong();
+    });
     audio.addEventListener('ended', () => {
       if (state.repeat === 'one') {
         audio.currentTime = 0;
@@ -1818,16 +1849,14 @@
 
     const handleTransientError = () => {
       if (currentTrackIndex < 0) return;
-      if (retryCount < 1) {
+      if (retryCount < 2) {
         retryCount++;
-        const t = audio.currentTime || 0;
+        const src = SONGS[currentTrackIndex].src;
         setTimeout(() => {
-          audio.load();
-          audio.currentTime = t;
+          if (currentTrackIndex < 0 || SONGS[currentTrackIndex].src !== src) return;
+          audio.src = src;
           audio.play().catch(() => {});
-        }, 500);
-      } else {
-        showToast(`Could not load "${SONGS[currentTrackIndex].title}". Try next track.`);
+        }, 600);
       }
     };
     audio.addEventListener('error', handleTransientError);
