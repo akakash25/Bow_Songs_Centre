@@ -70,7 +70,9 @@ const RAW_SONGS = [
   { id: 63, title: 'Neethaanada', artist: 'K. Sivaangi', movie: 'Enna Solla Pogirai', genre: 'Melody', file: 'neethaanada.mp3' },
   { id: 64, title: 'Vizhi Moodi', artist: 'Karthik', movie: 'Ayan', genre: 'Romantic', file: 'vizhi moodi.mp3' },
   { id: 65, title: 'Thuli Thuli', artist: 'Haricharan, Tanvi Shah', movie: 'Paiyaa', genre: 'Vibe', file: 'thuli thuli.mp3' },
-  { id: 66, title: 'Klesa Kadhaala', artist: 'Need verification', movie: 'Dada', genre: 'Soulful', file: 'klesa kadhaala.mp3' }
+  { id: 66, title: 'Klesa Kadhaala', artist: 'Need verification', movie: 'Dada', genre: 'Soulful', file: 'klesa kadhaala.mp3' },
+  { id: 67, title: 'Oxygen (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Oxygen.mp4', special: true },
+  { id: 68, title: 'Kadhal En Kaviye (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Kadhal en kaviye.mp4', special: true }
 ];
 
 const ART_PALETTES = [
@@ -95,6 +97,7 @@ const SONGS = RAW_SONGS.map((track, idx) => {
     genre: track.genre,
     file: track.file,
     src: AUDIO_BASE_URL + encodeURIComponent(track.file),
+    special: Boolean(track.special),
     gradient: `linear-gradient(135deg, ${pal[0]}, ${pal[1]})`,
     accent: pal[0]
   };

@@ -1345,6 +1345,37 @@ dialog.zen-dialog[open] {
 .zen-lyrics-box { overflow-y: auto; flex: 1; }
 
 /* Toasts & Empty State */
+/* Special Feature Dialog */
+.special-subtitle {
+  margin: 0 0 0.85rem;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+.special-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.special-track-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.72rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s, background 0.15s;
+}
+.special-track-row:hover {
+  transform: translateY(-1px);
+  background: var(--bg-surface-hover);
+}
+
 .toast-container {
   position: fixed;
   bottom: calc(var(--player-h) + 14px);
@@ -1579,7 +1610,38 @@ dialog.zen-dialog[open] {
   }
   .mbn-btn[aria-current="page"] { color: var(--accent-strong); }
 
-  .toast-container {
+  /* Special Feature Dialog */
+.special-subtitle {
+  margin: 0 0 0.85rem;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+.special-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.special-track-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.72rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s, background 0.15s;
+}
+.special-track-row:hover {
+  transform: translateY(-1px);
+  background: var(--bg-surface-hover);
+}
+
+.toast-container {
     bottom: calc(140px + env(safe-area-inset-bottom));
     right: 12px;
     left: 12px;

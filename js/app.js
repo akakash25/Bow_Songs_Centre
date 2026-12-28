@@ -288,6 +288,8 @@
         launchConfetti();
         setTimeout(() => {
           gate.classList.add('is-hidden');
+          const sp = $('special-dialog');
+          if (sp && !sp.open) sp.showModal();
         }, 420);
       });
     }
@@ -577,6 +579,14 @@
     playTrackAtIndex(idx);
   }
 
+  const warmedUrls = new Set();
+  function warmTrackById(id) {
+    const track = SONGS.find((s) => s.id === id);
+    if (!track || warmedUrls.has(track.src)) return;
+    warmedUrls.add(track.src);
+    fetch(track.src, { headers: { Range: 'bytes=0-131071' }, priority: 'high' }).catch(() => {});
+  }
+
   function playTrackAtIndex(idx) {
     const track = SONGS[idx];
     if (!track) return;
@@ -592,7 +602,7 @@
     audio.playbackRate = state.speed || 1;
     audio.volume = state.volume ?? 0.8;
 
-    ensureAudioContext();
+    // Fire audio.play() immediately before WebAudio/UI work for fastest start
     const p = audio.play();
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
@@ -612,10 +622,10 @@
     updatePlayingCardHighlight(track.id);
     renderCounts();
 
-    // Only preload next track after active track has buffered/started (avoid bandwidth contention)
+    // Only preload next track well after active track starts playing
     preloadTimer = setTimeout(() => {
-      if (audio.readyState >= 2) preloadNextSong();
-    }, 3500);
+      if (audio.readyState >= 3) preloadNextSong();
+    }, 6000);
   }
 
   function togglePlayPause() {
@@ -1044,6 +1054,7 @@
   }
 
   const SMART_MIXES = [
+    { id: 'specials', title: 'AK AKASH Specials 💖', sub: 'Sung by creator AK AKASH', icon: 'mic', grad: 'linear-gradient(135deg, #f43f5e, #ec4899)', filter: (s) => s.special },
     { id: 'anirudh', title: 'Anirudh Hits', sub: 'High-energy & romantic', icon: 'bolt', grad: 'linear-gradient(135deg, #ec4899, #f43f5e)', filter: (s) => s.artist.toLowerCase().includes('anirudh') },
     { id: 'sidsriram', title: 'Sid Sriram Soul', sub: 'Deep soulful melodies', icon: 'spa', grad: 'linear-gradient(135deg, #c084fc, #ec4899)', filter: (s) => s.artist.toLowerCase().includes('sid sriram') },
     { id: 'romantic', title: 'Bow’s Romantics', sub: 'Sweet love anthems', icon: 'favorite', grad: 'linear-gradient(135deg, #fb7185, #f59e0b)', filter: (s) => s.genre === 'Romantic' || s.genre === 'Melody' },
@@ -1436,7 +1447,21 @@
     });
     $('hero-quote-btn').addEventListener('click', openQuoteDialog);
 
+    // Special Feature Dialog buttons
+    document.querySelectorAll('[data-special-play]').forEach((btn) => {
+      btn.addEventListener('pointerdown', () => warmTrackById(Number(btn.dataset.specialPlay)));
+      btn.addEventListener('click', () => {
+        const id = Number(btn.dataset.specialPlay);
+        $('special-dialog')?.close();
+        playTrackById(id);
+      });
+    });
+
     // Quick Picks & Smart Mixes
+    $('quick-picks-grid').addEventListener('pointerdown', (e) => {
+      const card = e.target.closest('[data-quick-id]');
+      if (card) warmTrackById(Number(card.dataset.quickId));
+    });
     $('quick-picks-grid').addEventListener('click', (e) => {
       const card = e.target.closest('[data-quick-id]');
       if (card) playTrackById(Number(card.dataset.quickId));
@@ -1450,6 +1475,10 @@
     ['songs-container', 'collection-container', 'top-tracks-container'].forEach((cid) => {
       const el = $(cid);
       if (!el) return;
+      el.addEventListener('pointerdown', (e) => {
+        const card = e.target.closest('.song-card');
+        if (card) warmTrackById(Number(card.dataset.songId));
+      });
       el.addEventListener('click', (e) => {
         const card = e.target.closest('.song-card');
         if (!card) return;
@@ -1931,6 +1960,10 @@
 
     // Audio Element Events (fast start, silent recovery, no error toast)
     audio.addEventListener('play', updatePlayStateIcons);
+    audio.addEventListener('playing', () => {
+      updatePlayStateIcons();
+      ensureAudioContext();
+    });
     audio.addEventListener('pause', updatePlayStateIcons);
     audio.addEventListener('canplaythrough', () => {
       if (preloadTimer) {
