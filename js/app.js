@@ -609,7 +609,7 @@
     updateNowPlayingUI(track);
     updateMediaSession(track);
     fetchLyricsForTrack(track);
-    renderSongs();
+    updatePlayingCardHighlight(track.id);
     renderCounts();
 
     // Only preload next track after active track has buffered/started (avoid bandwidth contention)
@@ -724,6 +724,49 @@
     return out.sort((a, b) => (a.time ?? 99999) - (b.time ?? 99999));
   }
 
+  function updatePlayingCardHighlight(activeId) {
+    document.querySelectorAll('.song-card').forEach((card) => {
+      const id = Number(card.dataset.songId);
+      const isNow = id === activeId;
+      card.classList.toggle('is-playing', isNow);
+      const icon = card.querySelector('.track-art .material-icons-round');
+      if (icon) icon.textContent = isNow && !audio.paused ? 'graphic_eq' : 'play_arrow';
+    });
+  }
+
+  const LYRICS_CACHE_KEY = 'bows_lyrics_cache_v1';
+  function getLyricsCache() {
+    try { return JSON.parse(localStorage.getItem(LYRICS_CACHE_KEY) || '{}'); } catch { return {}; }
+  }
+  function setLyricsCache(id, entry) {
+    try {
+      const cache = getLyricsCache();
+      cache[id] = entry;
+      localStorage.setItem(LYRICS_CACHE_KEY, JSON.stringify(cache));
+    } catch { /* ignore */ }
+  }
+
+  function normalizeTamilTitle(t) {
+    return t
+      .toLowerCase()
+      .replace(/aa/g, 'a')
+      .replace(/ee/g, 'i')
+      .replace(/oo/g, 'u')
+      .replace(/ae/g, 'e')
+      .replace(/dh/g, 'd')
+      .replace(/th/g, 't')
+      .replace(/zh/g, 'l')
+      .replace(/(.)\1+/g, '$1');
+  }
+
+  async function queryLrcLib(url, signal) {
+    const res = await fetch(url, { signal });
+    if (!res.ok) return null;
+    const items = await res.json();
+    if (!Array.isArray(items) || !items.length) return null;
+    return items.find((x) => x.syncedLyrics) || items.find((x) => x.plainLyrics) || null;
+  }
+
   async function fetchLyricsForTrack(track) {
     activeLyricIdx = -1;
     lyricsOffset = 0;
@@ -737,37 +780,78 @@
       return;
     }
 
+    const cached = getLyricsCache()[track.id];
+    if (cached && cached.text) {
+      parsedLyrics = parseLRC(cached.text);
+      if (status) status.textContent = cached.label || 'Cached Lyrics';
+      renderLyrics();
+      return;
+    }
+
     if (lyricsAbortCtrl) lyricsAbortCtrl.abort();
     lyricsAbortCtrl = new AbortController();
+    const signal = lyricsAbortCtrl.signal;
 
-    if (status) status.textContent = 'Searching LRCLIB...';
+    if (status) status.textContent = 'Searching lyrics...';
     parsedLyrics = [];
     renderLyrics('Loading lyrics...');
 
     try {
-      const q = encodeURIComponent(`${track.title} ${track.movie}`);
-      const res = await fetch(`https://lrclib.net/api/search?q=${q}`, { signal: lyricsAbortCtrl.signal });
-      if (!res.ok) throw new Error('LRCLIB error');
-      const items = await res.json();
+      const firstArtist = track.artist.split(',')[0].trim();
+      const queries = [
+        `https://lrclib.net/api/search?q=${encodeURIComponent(`${track.title} ${track.movie}`)}`,
+        firstArtist && firstArtist !== 'Need verification'
+          ? `https://lrclib.net/api/search?q=${encodeURIComponent(`${track.title} ${firstArtist}`)}`
+          : null,
+        `https://lrclib.net/api/search?track_name=${encodeURIComponent(track.title)}`,
+        `https://lrclib.net/api/search?q=${encodeURIComponent(normalizeTamilTitle(track.title))}`
+      ].filter(Boolean);
+
+      let best = null;
+      for (const url of queries) {
+        if (signal.aborted) return;
+        best = await queryLrcLib(url, signal);
+        if (best) break;
+      }
+
       if (currentTrackIndex < 0 || SONGS[currentTrackIndex].id !== track.id) return;
 
-      const best = items.find((x) => x.syncedLyrics) || items.find((x) => x.plainLyrics);
       if (best && best.syncedLyrics) {
+        setLyricsCache(track.id, { text: best.syncedLyrics, label: 'Synced via LRCLIB' });
         parsedLyrics = parseLRC(best.syncedLyrics);
         if (status) status.textContent = 'Synced via LRCLIB';
         renderLyrics();
-      } else if (best && best.plainLyrics) {
+        return;
+      }
+      if (best && best.plainLyrics) {
+        setLyricsCache(track.id, { text: best.plainLyrics, label: 'Plain Lyrics' });
         parsedLyrics = parseLRC(best.plainLyrics);
         if (status) status.textContent = 'Plain Lyrics';
         renderLyrics();
-      } else {
-        if (status) status.textContent = 'No lyrics found';
-        renderLyrics('No synced lyrics found on LRCLIB. Click the edit icon to paste or import a .lrc file!');
+        return;
       }
+
+      // Fallback: lyrics.ovh
+      if (firstArtist && firstArtist !== 'Need verification') {
+        const ovhRes = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(firstArtist)}/${encodeURIComponent(track.title)}`, { signal });
+        if (ovhRes.ok) {
+          const ovhData = await ovhRes.json();
+          if (ovhData && ovhData.lyrics) {
+            setLyricsCache(track.id, { text: ovhData.lyrics, label: 'Plain Lyrics' });
+            parsedLyrics = parseLRC(ovhData.lyrics);
+            if (status) status.textContent = 'Plain Lyrics';
+            renderLyrics();
+            return;
+          }
+        }
+      }
+
+      if (status) status.textContent = 'No lyrics found';
+      renderLyrics(`No auto-lyrics found for "${track.title}". Tap the edit icon above to paste or import a .lrc file.`);
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       if (status) status.textContent = 'Offline / Unavailable';
-      renderLyrics('Could not reach LRCLIB. You can still paste or import custom .lrc lyrics.');
+      renderLyrics('Could not reach lyrics server. You can paste or import custom .lrc lyrics.');
     }
   }
 
@@ -1265,11 +1349,15 @@
       });
     });
 
-    // Search, Genre, Sort, Layout
+    // Search, Genre, Sort, Layout (debounced search for smooth mobile typing)
+    let searchDebounce = null;
     $('search-input').addEventListener('input', (e) => {
       searchQuery = e.target.value;
-      if (activeView !== 'library') switchView('library');
-      renderSongs();
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        if (activeView !== 'library') switchView('library');
+        renderSongs();
+      }, 80);
     });
     $('genre-chips').addEventListener('click', (e) => {
       const chip = e.target.closest('.genre-chip');
