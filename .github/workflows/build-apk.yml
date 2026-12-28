@@ -1,0 +1,58 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (without large mp3s)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            index.html
+            icon.png
+            manifest.webmanifest
+            css
+            js
+            android
+            .github
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets and launcher icons
+        run: |
+          mkdir -p android/app/src/main/assets/www/css android/app/src/main/assets/www/js
+          cp index.html icon.png manifest.webmanifest android/app/src/main/assets/www/
+          cp css/styles.css android/app/src/main/assets/www/css/
+          cp js/app.js js/lyrics-data.js android/app/src/main/assets/www/js/
+          sed "s|const AUDIO_BASE_URL = './music/';|const AUDIO_BASE_URL = 'https://akakash25.github.io/Bow_Songs_Centre/music/';|" js/songs.js > android/app/src/main/assets/www/js/songs.js
+
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p "android/app/src/main/res/$dir"
+            cp icon.png "android/app/src/main/res/$dir/ic_launcher.png"
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleRelease
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bows-song-centre-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
