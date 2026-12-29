@@ -73,7 +73,16 @@ const RAW_SONGS = [
   { id: 66, title: 'Klesa Kadhaala', artist: 'Need verification', movie: 'Dada', genre: 'Soulful', file: 'klesa kadhaala.mp3' },
   { id: 67, title: 'Oxygen (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Oxygen.mp4', special: true },
   { id: 68, title: 'Kadhal En Kaviye (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Kadhal en kaviye.mp4', special: true },
-  { id: 69, title: 'Pagal Iravai (Pagal Era Special)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Pagal Iravai.mp4', special: true }
+  { id: 69, title: 'Pagal Iravai (Pagal Era Special)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Pagal Iravai.mp4', special: true },
+  { id: 70, title: 'Cinnamon Girl', artist: 'Lana Del Rey', movie: 'English Favourites', genre: 'English', file: 'Cinnamon Girl.mp3', english: true },
+  { id: 71, title: 'Die With A Smile', artist: 'Lady Gaga, Bruno Mars', movie: 'English Favourites', genre: 'English', file: 'Die With A Smile - Lady Gaga.mp3', english: true },
+  { id: 72, title: 'A Thousand Years', artist: 'Christina Perri', movie: 'English Favourites', genre: 'English', file: 'Christina Perri - A Thousand Years.mp3', english: true },
+  { id: 73, title: 'Night Changes', artist: 'One Direction', movie: 'English Favourites', genre: 'English', file: 'One Direction - Night Changes.mp3', english: true },
+  { id: 74, title: 'Señorita', artist: 'Shawn Mendes, Camila Cabello', movie: 'English Favourites', genre: 'English', file: 'Shawn Mendes, Camila Cabello - Señorita.mp3', english: true },
+  { id: 75, title: 'Lover', artist: 'Taylor Swift', movie: 'English Favourites', genre: 'English', file: 'Taylor Swift - Lover.mp3', english: true },
+  { id: 76, title: 'Him & I', artist: 'G-Eazy, Halsey', movie: 'English Favourites', genre: 'English', file: 'G-Eazy & Halsey - Him & I (Lyrics) - Dan Music.mp3', english: true },
+  { id: 77, title: 'Until I Found You', artist: 'Stephen Sanchez', movie: 'English Favourites', genre: 'English', file: 'Stephen Sanchez - Until I Found You (Official Video).mp3', english: true },
+  { id: 78, title: "Slut! (Taylor's Version)", artist: 'Taylor Swift', movie: 'English Favourites', genre: 'English', file: "Taylor Swift - Slut! (Taylor's Version) (From The Vault) (SPOTISAVER).mp3", english: true }
 ];
 
 const ART_PALETTES = [
@@ -99,6 +108,7 @@ const SONGS = RAW_SONGS.map((track, idx) => {
     file: track.file,
     src: AUDIO_BASE_URL + encodeURIComponent(track.file),
     special: Boolean(track.special),
+    english: Boolean(track.english),
     gradient: `linear-gradient(135deg, ${pal[0]}, ${pal[1]})`,
     accent: pal[0]
   };

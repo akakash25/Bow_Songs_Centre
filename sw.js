@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bows-song-centre-shell-v1';
+const CACHE_NAME = 'bows-song-centre-shell-v2';
 const SHELL_ASSETS = [
   './',
   './index.html',

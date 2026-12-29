@@ -796,6 +796,7 @@
     const savedTracks = SONGS.filter((s) => {
       if (!offlineIndex.has(s.id)) return false;
       if (offlineFilter === 'liked' && !state.favorites.includes(s.id)) return false;
+      if (offlineFilter === 'english' && !s.english) return false;
       if (offlineFilter === 'special' && !s.special) return false;
       if (!q) return true;
       return (
@@ -891,23 +892,33 @@
     abB = null;
     cancelPreload();
 
-    // Play from local IndexedDB Blob when offline or in Offline Mode
-    if (offlineMode || (!navigator.onLine && offlineIndex.has(track.id))) {
+    // Immediately abort any previous active stream so the new song gets 100% bandwidth
+    if (!audio.paused) audio.pause();
+
+    // Play from local IndexedDB Blob whenever available (0ms instant start online & offline!)
+    if (offlineIndex.has(track.id)) {
       try {
         const rec = await getOfflineRecord(track.id);
-        if (!rec || !rec.blob) {
-          showToast('Saved track missing from storage');
+        if (rec && rec.blob) {
+          if (currentObjectUrl) {
+            URL.revokeObjectURL(currentObjectUrl);
+            currentObjectUrl = null;
+          }
+          currentObjectUrl = URL.createObjectURL(rec.blob);
+          audio.src = currentObjectUrl;
+        } else {
+          if (offlineMode) {
+            showToast('Saved track missing from storage');
+            return;
+          }
+          audio.src = track.src;
+        }
+      } catch {
+        if (offlineMode) {
+          showToast('Could not read saved song');
           return;
         }
-        if (currentObjectUrl) {
-          URL.revokeObjectURL(currentObjectUrl);
-          currentObjectUrl = null;
-        }
-        currentObjectUrl = URL.createObjectURL(rec.blob);
-        audio.src = currentObjectUrl;
-      } catch {
-        showToast('Could not read saved song');
-        return;
+        audio.src = track.src;
       }
     } else {
       if (currentObjectUrl) {
@@ -934,15 +945,30 @@
 
     updateNowPlayingUI(track);
     updateMediaSession(track);
-    fetchLyricsForTrack(track);
     updatePlayingCardHighlight(track.id);
     if (offlineMode) renderOfflineView();
     renderCounts();
 
+    // Bundled/cached lyrics load in 0ms; defer network LRCLIB lookups by 900ms so audio starts first
+    const hasLocalLyrics = Boolean(
+      state.customLyrics[track.id] ||
+      (typeof BUNDLED_LYRICS !== 'undefined' && BUNDLED_LYRICS[track.id]) ||
+      getLyricsCache()[track.id]
+    );
+    if (hasLocalLyrics) {
+      fetchLyricsForTrack(track);
+    } else {
+      setTimeout(() => {
+        if (currentTrackIndex >= 0 && SONGS[currentTrackIndex].id === track.id) {
+          fetchLyricsForTrack(track);
+        }
+      }, 900);
+    }
+
     if (!offlineMode) {
       preloadTimer = setTimeout(() => {
         if (audio.readyState >= 3) preloadNextSong();
-      }, 6000);
+      }, 5000);
     }
   }
 
@@ -1385,12 +1411,30 @@
   }
 
   const SMART_MIXES = [
+    { id: 'english', title: 'English Favourites 🌍', sub: '9 global pop & romance hits', icon: 'language', grad: 'linear-gradient(135deg, #ec4899, #8b5cf6)', filter: (s) => s.english },
     { id: 'specials', title: 'AK AKASH Specials 💖', sub: 'Sung by creator AK AKASH', icon: 'mic', grad: 'linear-gradient(135deg, #f43f5e, #ec4899)', filter: (s) => s.special },
     { id: 'anirudh', title: 'Anirudh Hits', sub: 'High-energy & romantic', icon: 'bolt', grad: 'linear-gradient(135deg, #ec4899, #f43f5e)', filter: (s) => s.artist.toLowerCase().includes('anirudh') },
     { id: 'sidsriram', title: 'Sid Sriram Soul', sub: 'Deep soulful melodies', icon: 'spa', grad: 'linear-gradient(135deg, #c084fc, #ec4899)', filter: (s) => s.artist.toLowerCase().includes('sid sriram') },
     { id: 'romantic', title: 'Bow’s Romantics', sub: 'Sweet love anthems', icon: 'favorite', grad: 'linear-gradient(135deg, #fb7185, #f59e0b)', filter: (s) => s.genre === 'Romantic' || s.genre === 'Melody' },
     { id: 'folk', title: 'Folk & Vibe', sub: 'Upbeat Tamil grooves', icon: 'celebration', grad: 'linear-gradient(135deg, #db2777, #a855f7)', filter: (s) => s.genre === 'Folk' || s.genre === 'Vibe' }
   ];
+
+  function renderEnglishFavourites() {
+    const grid = $('english-favourites-grid');
+    if (!grid) return;
+    const engTracks = SONGS.filter((s) => s.english);
+    grid.innerHTML = engTracks.map((t) => `
+      <button type="button" class="quick-pick-card" data-eng-id="${t.id}">
+        <div class="track-art" style="width: 44px; height: 44px; background: ${t.gradient};">
+          <span class="material-icons-round">music_note</span>
+        </div>
+        <div class="track-meta">
+          <p class="track-title" style="font-size: 0.82rem;">${escapeHtml(t.title)}</p>
+          <p class="track-artist" style="font-size: 0.7rem;">${escapeHtml(t.artist)}</p>
+        </div>
+      </button>
+    `).join('');
+  }
 
   function renderSmartMixes() {
     const box = $('smart-mixes-carousel');
@@ -1413,6 +1457,7 @@
 
   function renderCounts() {
     if ($('count-library')) $('count-library').textContent = SONGS.length;
+    if ($('count-english')) $('count-english').textContent = SONGS.filter((s) => s.english).length;
     if ($('count-favorites')) $('count-favorites').textContent = state.favorites.length;
     if ($('count-recent')) $('count-recent').textContent = state.recent.length;
     if ($('count-offline')) $('count-offline').textContent = offlineIndex.size;
@@ -1449,6 +1494,7 @@
     document.querySelectorAll('.sidebar .nav-btn').forEach((btn) => {
       const v = btn.dataset.view;
       const isCurrent = (viewName === 'offline' && btn.id === 'sidebar-offline-btn') ||
+        (viewName === 'collection' && collectionMeta?.id === 'english' && v === 'english') ||
         (v && v === viewName && viewName !== 'collection') ||
         (viewName === 'collection' && v === collectionMeta?.type);
       if (isCurrent) btn.setAttribute('aria-current', 'page');
@@ -1781,7 +1827,8 @@
         return;
       }
       const v = navBtn.dataset.view;
-      if (v === 'favorites' || v === 'recent') switchView('collection', { type: v });
+      if (v === 'english') switchView('collection', { type: 'mix', id: 'english' });
+      else if (v === 'favorites' || v === 'recent') switchView('collection', { type: v });
       else if (v) switchView(v);
     });
 
@@ -1903,10 +1950,36 @@
       });
     });
 
-    // Quick Picks & Smart Mixes
+    // Quick Picks, English Favourites & Smart Mixes
     $('quick-picks-grid').addEventListener('click', (e) => {
       const card = e.target.closest('[data-quick-id]');
       if (card) playTrackById(Number(card.dataset.quickId));
+    });
+    $('english-favourites-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-eng-id]');
+      if (card) playTrackById(Number(card.dataset.engId));
+    });
+    $('english-play-all-btn').addEventListener('click', () => {
+      const eng = SONGS.filter((s) => s.english);
+      if (!eng.length) return;
+      currentQueue = eng.slice(1).map((s) => s.id);
+      renderQueue();
+      playTrackById(eng[0].id);
+    });
+    $('english-download-all-btn').addEventListener('click', async () => {
+      if (!navigator.onLine) {
+        showToast('Connect to internet to save English Favourites offline');
+        return;
+      }
+      const toSave = SONGS.filter((s) => s.english && !offlineIndex.has(s.id));
+      if (!toSave.length) {
+        showToast('All 9 English Favourites are already saved offline 💖');
+        return;
+      }
+      showToast(`Saving ${toSave.length} English Favourites offline...`);
+      for (const s of toSave) {
+        await downloadSongOffline(s.id);
+      }
     });
     $('smart-mixes-carousel').addEventListener('click', (e) => {
       const card = e.target.closest('[data-mix-id]');
@@ -2530,6 +2603,7 @@
     });
 
     renderQuickPicks();
+    renderEnglishFavourites();
     renderSmartMixes();
     renderGenreChips();
     renderSongs();
