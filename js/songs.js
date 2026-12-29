@@ -72,7 +72,8 @@ const RAW_SONGS = [
   { id: 65, title: 'Thuli Thuli', artist: 'Haricharan, Tanvi Shah', movie: 'Paiyaa', genre: 'Vibe', file: 'thuli thuli.mp3' },
   { id: 66, title: 'Klesa Kadhaala', artist: 'Need verification', movie: 'Dada', genre: 'Soulful', file: 'klesa kadhaala.mp3' },
   { id: 67, title: 'Oxygen (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Oxygen.mp4', special: true },
-  { id: 68, title: 'Kadhal En Kaviye (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Kadhal en kaviye.mp4', special: true }
+  { id: 68, title: 'Kadhal En Kaviye (Special Cover)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Kadhal en kaviye.mp4', special: true },
+  { id: 69, title: 'Pagal Iravai (Pagal Era Special)', artist: 'AK AKASH (Creator Special)', movie: 'Bow’s Special Feature', genre: 'Special', file: 'Pagal Iravai.mp4', special: true }
 ];
 
 const ART_PALETTES = [

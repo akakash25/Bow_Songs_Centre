@@ -372,7 +372,7 @@
     }
   }
 
-  function ensureAudioContext() {
+  function ensureAudioContext(forceConnect = false) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     if (!audioCtx) {
@@ -399,8 +399,10 @@
       audioCtx.resume().catch(() => {});
     }
 
-    // Critical APK/CORS safety: never wrap audio element if file:// or cross-origin
-    if (!sourceNode && !webAudioBlockedByCors && audio.src) {
+    // Keep native OS hardware decoder active when EQ is flat for fastest streaming;
+    // only attach WebAudio graph when EQ is non-flat and same-origin HTTP/HTTPS.
+    const hasCustomEq = forceConnect || state.eq.some((g) => g !== 0);
+    if (hasCustomEq && !sourceNode && !webAudioBlockedByCors && audio.src) {
       if (isCrossOriginOrFile(audio.src)) {
         webAudioBlockedByCors = true;
       } else {
@@ -430,7 +432,7 @@
 
       let bins = 36;
       const vals = new Float32Array(bins);
-      if (analyser && !webAudioBlockedByCors && isPlaying) {
+      if (analyser && sourceNode && !webAudioBlockedByCors && isPlaying) {
         analyser.getByteFrequencyData(dataArray);
         for (let i = 0; i < bins; i++) vals[i] = dataArray[i] / 255;
       } else if (isPlaying) {
@@ -554,7 +556,7 @@
     if (nextIdx < 0 || !SONGS[nextIdx]) return;
     if (!preloaderAudio) {
       preloaderAudio = new Audio();
-      preloaderAudio.preload = 'auto';
+      preloaderAudio.preload = 'metadata';
     }
     if (preloaderAudio.src !== SONGS[nextIdx].src) {
       preloaderAudio.src = SONGS[nextIdx].src;
@@ -577,14 +579,6 @@
     const idx = SONGS.findIndex((s) => s.id === id);
     if (idx === -1) return;
     playTrackAtIndex(idx);
-  }
-
-  const warmedUrls = new Set();
-  function warmTrackById(id) {
-    const track = SONGS.find((s) => s.id === id);
-    if (!track || warmedUrls.has(track.src)) return;
-    warmedUrls.add(track.src);
-    fetch(track.src, { headers: { Range: 'bytes=0-131071' }, priority: 'high' }).catch(() => {});
   }
 
   function playTrackAtIndex(idx) {
@@ -622,7 +616,7 @@
     updatePlayingCardHighlight(track.id);
     renderCounts();
 
-    // Only preload next track well after active track starts playing
+    // Only warm metadata of next track after active track buffers smoothly
     preloadTimer = setTimeout(() => {
       if (audio.readyState >= 3) preloadNextSong();
     }, 6000);
@@ -1449,7 +1443,6 @@
 
     // Special Feature Dialog buttons
     document.querySelectorAll('[data-special-play]').forEach((btn) => {
-      btn.addEventListener('pointerdown', () => warmTrackById(Number(btn.dataset.specialPlay)));
       btn.addEventListener('click', () => {
         const id = Number(btn.dataset.specialPlay);
         $('special-dialog')?.close();
@@ -1458,10 +1451,6 @@
     });
 
     // Quick Picks & Smart Mixes
-    $('quick-picks-grid').addEventListener('pointerdown', (e) => {
-      const card = e.target.closest('[data-quick-id]');
-      if (card) warmTrackById(Number(card.dataset.quickId));
-    });
     $('quick-picks-grid').addEventListener('click', (e) => {
       const card = e.target.closest('[data-quick-id]');
       if (card) playTrackById(Number(card.dataset.quickId));
@@ -1475,10 +1464,6 @@
     ['songs-container', 'collection-container', 'top-tracks-container'].forEach((cid) => {
       const el = $(cid);
       if (!el) return;
-      el.addEventListener('pointerdown', (e) => {
-        const card = e.target.closest('.song-card');
-        if (card) warmTrackById(Number(card.dataset.songId));
-      });
       el.addEventListener('click', (e) => {
         const card = e.target.closest('.song-card');
         if (!card) return;
@@ -1709,6 +1694,7 @@
         const val = Number(e.target.value);
         state.eq[idx] = val;
         $(`eq-val-${idx}`).textContent = `${val > 0 ? '+' : ''}${val}dB`;
+        if (val !== 0) ensureAudioContext(true);
         if (eqFilters[idx]) eqFilters[idx].gain.value = val;
         saveState();
       });
@@ -1717,6 +1703,7 @@
       btn.addEventListener('click', () => {
         const vals = EQ_PRESETS[btn.dataset.eqPreset] || EQ_PRESETS.flat;
         state.eq = [...vals];
+        if (vals.some((v) => v !== 0)) ensureAudioContext(true);
         vals.forEach((v, i) => {
           const sl = document.querySelector(`.eq-slider-vertical[data-band="${i}"]`);
           if (sl) sl.value = v;
@@ -1958,11 +1945,20 @@
       else if (e.key === '?') $('shortcuts-dialog').showModal();
     });
 
-    // Audio Element Events (fast start, silent recovery, no error toast)
+    // Audio Element Events (fast start, buffering indicator, silent recovery)
+    const setBuffering = (isBuffering) => {
+      const icon = isBuffering ? 'hourglass_top' : (!audio.paused && !audio.ended ? 'pause' : 'play_arrow');
+      if ($('play-icon')) $('play-icon').textContent = icon;
+      if ($('zen-play-icon')) $('zen-play-icon').textContent = icon;
+    };
+    audio.addEventListener('loadstart', () => setBuffering(true));
+    audio.addEventListener('waiting', () => setBuffering(true));
+    audio.addEventListener('canplay', () => setBuffering(false));
     audio.addEventListener('play', updatePlayStateIcons);
     audio.addEventListener('playing', () => {
+      setBuffering(false);
       updatePlayStateIcons();
-      ensureAudioContext();
+      if (state.eq.some((g) => g !== 0)) ensureAudioContext(true);
     });
     audio.addEventListener('pause', updatePlayStateIcons);
     audio.addEventListener('canplaythrough', () => {
