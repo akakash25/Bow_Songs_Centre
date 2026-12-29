@@ -87,6 +87,11 @@
           <span>Recently Played</span>
           <span class="nav-count" id="count-recent">0</span>
         </button>
+        <button type="button" class="nav-btn" id="sidebar-offline-btn">
+          <span class="material-icons-round">offline_pin</span>
+          <span>Offline Mode</span>
+          <span class="nav-count" id="count-offline">0</span>
+        </button>
         <button type="button" class="nav-btn" data-view="stats">
           <span class="material-icons-round">insights</span>
           <span>Listening Stats</span>
@@ -156,6 +161,10 @@
         </div>
 
         <div class="topbar-actions">
+          <button type="button" class="pill-btn offline-shortcut-btn" id="offline-toggle-btn" aria-pressed="false" title="Enter or exit Offline Mode">
+            <span class="material-icons-round" id="offline-toggle-icon" style="font-size: 1.05rem;">cloud_done</span>
+            <span id="offline-toggle-label">Offline</span>
+          </button>
           <span class="device-pill" id="device-indicator" title="Auto-detected layout mode">
             <span class="material-icons-round" id="device-indicator-icon" style="font-size: 0.9rem;">laptop</span>
             <span id="device-indicator-label">Desktop</span>
@@ -319,6 +328,78 @@
         <div id="verify-report" style="margin-bottom: 1.25rem;" hidden></div>
         <h3 style="margin: 0 0 0.7rem; font-size: 1rem;">Most Played Tracks</h3>
         <div id="top-tracks-container" class="songs-list"></div>
+      </section>
+
+      <!-- View 5: Clean & Dedicated Offline Mode Vault -->
+      <section id="view-offline" hidden>
+        <div class="offline-hero-card">
+          <div class="offline-hero-top">
+            <div>
+              <span class="offline-status-pill" id="offline-mode-badge">
+                <span class="material-icons-round" style="font-size: 0.95rem;">offline_pin</span>
+                <span id="offline-badge-text">Offline Mode Active</span>
+              </span>
+              <h1 class="offline-title">Bow's Offline Vault</h1>
+              <p class="offline-subtitle" id="offline-subtitle">Playing saved tracks directly from app storage — zero internet needed.</p>
+            </div>
+            <div class="offline-hero-actions">
+              <button type="button" class="pill-btn pill-btn-primary" id="offline-exit-btn">
+                <span class="material-icons-round" style="font-size: 1.05rem;">wifi</span>
+                <span>Exit Offline Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="offline-stats-row">
+            <div class="offline-stat-box">
+              <span class="offline-stat-label">Saved Songs</span>
+              <strong class="offline-stat-val" id="offline-saved-count">0 / 69</strong>
+            </div>
+            <div class="offline-stat-box">
+              <span class="offline-stat-label">App Storage Used</span>
+              <strong class="offline-stat-val" id="offline-storage-used">0 MB</strong>
+            </div>
+            <div class="offline-stat-box">
+              <span class="offline-stat-label">Connection</span>
+              <strong class="offline-stat-val" id="offline-net-status">Online Ready</strong>
+            </div>
+          </div>
+
+          <div class="offline-theme-bar">
+            <span class="offline-theme-label">
+              <span class="material-icons-round" style="font-size: 1rem;">palette</span>
+              <span>Theme:</span>
+            </span>
+            <div class="offline-theme-pills" id="offline-theme-pills" role="group" aria-label="Offline theme switcher">
+              <button type="button" class="viz-chip" data-theme-pick="blossom">Blossom</button>
+              <button type="button" class="viz-chip" data-theme-pick="rosegold">Rose Gold</button>
+              <button type="button" class="viz-chip" data-theme-pick="lavender">Lavender</button>
+              <button type="button" class="viz-chip" data-theme-pick="azure">Azure</button>
+              <button type="button" class="viz-chip" data-theme-pick="aurora">Aurora</button>
+              <button type="button" class="viz-chip" data-theme-pick="midnight">Midnight</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="offline-toolbar">
+          <div class="offline-filter-group" role="group" aria-label="Filter offline tracks">
+            <button type="button" class="genre-chip" data-offline-filter="all" aria-pressed="true">All Saved</button>
+            <button type="button" class="genre-chip" data-offline-filter="liked" aria-pressed="false">Liked</button>
+            <button type="button" class="genre-chip" data-offline-filter="special" aria-pressed="false">Specials</button>
+          </div>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+            <button type="button" class="pill-btn" id="offline-shuffle-btn">
+              <span class="material-icons-round" style="font-size: 1rem;">shuffle</span>
+              <span>Shuffle Saved</span>
+            </button>
+            <button type="button" class="pill-btn" id="offline-clear-all-btn" style="color: var(--danger);">
+              <span class="material-icons-round" style="font-size: 1rem;">delete_sweep</span>
+              <span>Clear Saved</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="offline-songs-container" class="offline-songs-list"></div>
       </section>
 
       <!-- View 4: About & Credits -->

@@ -1345,6 +1345,212 @@ dialog.zen-dialog[open] {
 .zen-lyrics-box { overflow-y: auto; flex: 1; }
 
 /* Toasts & Empty State */
+/* Tactile Press & Ripple Click Effects */
+button, .pill-btn, .nav-btn, .quick-pick-card, .mix-card, .genre-chip, .viz-chip, .theme-swatch, .mbn-btn, .panel-tab, .special-track-row, .ctrl-btn, .action-icon-btn, .play-master-btn, .icon-btn-sm, .offline-row {
+  position: relative;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pill-btn:active, .nav-btn:active, .quick-pick-card:active, .mix-card:active, .genre-chip:active, .viz-chip:active, .mbn-btn:active, .special-track-row:active, .ctrl-btn:active, .action-icon-btn:active, .play-master-btn:active {
+  transform: scale(0.95);
+}
+
+.ui-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--accent-glow);
+  transform: scale(0);
+  animation: uiRippleAnim 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+  z-index: 2;
+}
+
+@keyframes uiRippleAnim {
+  0% { transform: scale(0); opacity: 0.7; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-ripple { animation: none; opacity: 0; }
+}
+
+/* Offline Mode Clean Layout & Theme Integration */
+.offline-shortcut-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+
+.offline-hero-card {
+  padding: 1.2rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-soft);
+  margin-bottom: 1rem;
+}
+
+.offline-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.offline-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.offline-title {
+  margin: 0 0 0.25rem;
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.offline-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.offline-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 1rem 0 0.85rem;
+}
+
+.offline-stat-box {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-hover);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.offline-stat-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.offline-stat-val {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.offline-theme-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.offline-theme-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.offline-theme-pills {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.offline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.offline-filter-group {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.offline-songs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.offline-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.68rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.15s, border-color 0.15s, background 0.15s;
+}
+.offline-row:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+.offline-row.is-playing {
+  border-color: var(--accent);
+  box-shadow: 0 6px 20px var(--accent-glow);
+}
+
+.offline-index {
+  width: 22px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.offline-size-tag {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: 999px;
+  background: var(--bg-chip);
+  color: var(--accent-strong);
+  flex-shrink: 0;
+}
+
+.offline-empty-card {
+  padding: 2rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  text-align: center;
+}
+
 /* Special Feature Dialog */
 .special-subtitle {
   margin: 0 0 0.85rem;
@@ -1486,7 +1692,12 @@ dialog.zen-dialog[open] {
   .device-pill, .search-kbd, #open-shortcuts-btn { display: none; }
   .topbar-actions { gap: 0.25rem; flex-shrink: 0; }
   .topbar-actions .pill-btn { padding: 0.4rem 0.5rem; }
-  #open-zen-btn span:last-child, #toggle-panel-btn span:last-child { display: none; }
+  #open-zen-btn span:last-child, #toggle-panel-btn span:last-child, #offline-toggle-label { display: none; }
+
+  .offline-stats-row { grid-template-columns: 1fr 1fr; }
+  .offline-stats-row .offline-stat-box:last-child { grid-column: span 2; }
+  .offline-row { padding: 0.58rem 0.65rem; gap: 0.55rem; }
+  .offline-size-tag { display: none; }
 
   .main-content {
     width: 100%;
@@ -1610,7 +1821,213 @@ dialog.zen-dialog[open] {
   }
   .mbn-btn[aria-current="page"] { color: var(--accent-strong); }
 
-  /* Special Feature Dialog */
+  /* Tactile Press & Ripple Click Effects */
+button, .pill-btn, .nav-btn, .quick-pick-card, .mix-card, .genre-chip, .viz-chip, .theme-swatch, .mbn-btn, .panel-tab, .special-track-row, .ctrl-btn, .action-icon-btn, .play-master-btn, .icon-btn-sm, .offline-row {
+  position: relative;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pill-btn:active, .nav-btn:active, .quick-pick-card:active, .mix-card:active, .genre-chip:active, .viz-chip:active, .mbn-btn:active, .special-track-row:active, .ctrl-btn:active, .action-icon-btn:active, .play-master-btn:active {
+  transform: scale(0.95);
+}
+
+.ui-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--accent-glow);
+  transform: scale(0);
+  animation: uiRippleAnim 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+  z-index: 2;
+}
+
+@keyframes uiRippleAnim {
+  0% { transform: scale(0); opacity: 0.7; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-ripple { animation: none; opacity: 0; }
+}
+
+/* Offline Mode Clean Layout & Theme Integration */
+.offline-shortcut-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+
+.offline-hero-card {
+  padding: 1.2rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-soft);
+  margin-bottom: 1rem;
+}
+
+.offline-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.offline-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.offline-title {
+  margin: 0 0 0.25rem;
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.offline-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.offline-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 1rem 0 0.85rem;
+}
+
+.offline-stat-box {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-hover);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.offline-stat-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.offline-stat-val {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.offline-theme-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.offline-theme-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.offline-theme-pills {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.offline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.offline-filter-group {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.offline-songs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.offline-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.68rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.15s, border-color 0.15s, background 0.15s;
+}
+.offline-row:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+.offline-row.is-playing {
+  border-color: var(--accent);
+  box-shadow: 0 6px 20px var(--accent-glow);
+}
+
+.offline-index {
+  width: 22px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.offline-size-tag {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: 999px;
+  background: var(--bg-chip);
+  color: var(--accent-strong);
+  flex-shrink: 0;
+}
+
+.offline-empty-card {
+  padding: 2rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  text-align: center;
+}
+
+/* Special Feature Dialog */
 .special-subtitle {
   margin: 0 0 0.85rem;
   font-size: 0.86rem;

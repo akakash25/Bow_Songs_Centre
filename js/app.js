@@ -199,6 +199,18 @@
   let editingPlaylistId = null;
   let atpTrackId = null;
 
+  // Offline Mode & IndexedDB App Storage
+  const OFFLINE_DB_NAME = 'BowsOfflineVaultDB';
+  const OFFLINE_STORE = 'songs';
+  let offlineDb = null;
+  const offlineIndex = new Map(); // id -> { size, mime, savedAt }
+  const downloadingIds = new Set();
+  let offlineMode = false;
+  let offlineReason = 'manual'; // 'manual' | 'auto-offline' | 'auto-slow'
+  let manualOfflineLock = false;
+  let offlineFilter = 'all'; // 'all' | 'liked' | 'special'
+  let currentObjectUrl = null;
+
   // =========================================================================
   // DOM Helpers
   // =========================================================================
@@ -310,7 +322,7 @@
     document.documentElement.dataset.theme = valid;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', THEME_COLORS[valid]);
-    document.querySelectorAll('.theme-swatch').forEach((btn) => {
+    document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
       btn.setAttribute('aria-pressed', btn.dataset.themePick === valid ? 'true' : 'false');
     });
     saveState();
@@ -563,10 +575,293 @@
     }
   }
 
+  // =========================================================================
+  // IndexedDB Offline Song Storage & Network Detection
+  // =========================================================================
+  function openOfflineDB() {
+    if (offlineDb) return Promise.resolve(offlineDb);
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
+      const req = indexedDB.open(OFFLINE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(OFFLINE_STORE)) {
+          db.createObjectStore(OFFLINE_STORE, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => {
+        offlineDb = req.result;
+        resolve(offlineDb);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function loadOfflineIndex() {
+    try {
+      const db = await openOfflineDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(OFFLINE_STORE, 'readonly');
+        const store = tx.objectStore(OFFLINE_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          offlineIndex.clear();
+          for (const rec of req.result || []) {
+            offlineIndex.set(rec.id, {
+              size: rec.size || (rec.blob ? rec.blob.size : 0),
+              mime: rec.mime || 'audio/mpeg',
+              savedAt: rec.savedAt || 0
+            });
+          }
+          resolve();
+        };
+        req.onerror = () => resolve();
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function getOfflineRecord(id) {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_STORE, 'readonly');
+      const req = tx.objectStore(OFFLINE_STORE).get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveOfflineRecord(record) {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+      tx.objectStore(OFFLINE_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function removeOfflineRecord(id) {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+      tx.objectStore(OFFLINE_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function clearAllOfflineRecords() {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+      tx.objectStore(OFFLINE_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function downloadSongOffline(id) {
+    if (!navigator.onLine) {
+      showToast('Connect to the internet to download songs for Offline Mode');
+      return;
+    }
+    if (downloadingIds.has(id)) return;
+    const track = SONGS.find((s) => s.id === id);
+    if (!track) return;
+
+    downloadingIds.add(id);
+    renderSongs();
+    if (activeView === 'collection') renderCollection();
+    showToast(`Downloading "${track.title}"...`);
+
+    try {
+      const res = await fetch(track.src);
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const rec = {
+        id: track.id,
+        blob,
+        size: blob.size,
+        mime: blob.type || (track.file.endsWith('.mp4') ? 'audio/mp4' : 'audio/mpeg'),
+        savedAt: Date.now()
+      };
+      await saveOfflineRecord(rec);
+      offlineIndex.set(track.id, { size: rec.size, mime: rec.mime, savedAt: rec.savedAt });
+      showToast(`Saved "${track.title}" to Offline Vault 💖`);
+    } catch {
+      showToast(`Could not download "${track.title}". Check internet and retry.`);
+    } finally {
+      downloadingIds.delete(id);
+      renderCounts();
+      renderSongs();
+      if (activeView === 'collection') renderCollection();
+      if (offlineMode) renderOfflineView();
+    }
+  }
+
+  async function deleteOfflineSong(id) {
+    await removeOfflineRecord(id);
+    offlineIndex.delete(id);
+    renderCounts();
+    renderSongs();
+    if (activeView === 'collection') renderCollection();
+    if (offlineMode) renderOfflineView();
+    showToast('Removed song from Offline Vault');
+  }
+
+  function detectPoorNetwork() {
+    if (!navigator.onLine) return 'auto-offline';
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn) {
+      if (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g') {
+        return 'auto-slow';
+      }
+    }
+    return null;
+  }
+
+  function updateOfflineButtonUI() {
+    const btn = $('offline-toggle-btn');
+    const icon = $('offline-toggle-icon');
+    const lbl = $('offline-toggle-label');
+    if (btn) btn.setAttribute('aria-pressed', offlineMode ? 'true' : 'false');
+    if (icon) icon.textContent = offlineMode ? 'offline_pin' : 'cloud_done';
+    if (lbl) lbl.textContent = offlineMode ? 'Exit Offline' : 'Offline';
+  }
+
+  function enterOfflineMode(reason = 'manual', silent = false) {
+    offlineMode = true;
+    offlineReason = reason;
+    if (reason === 'manual') manualOfflineLock = true;
+    updateOfflineButtonUI();
+    switchView('offline');
+    if (!silent) {
+      if (reason === 'auto-offline') showToast('No internet — Offline Mode activated');
+      else if (reason === 'auto-slow') showToast('Poor network detected — switched to Offline Mode');
+      else showToast('Entered Offline Mode');
+    }
+  }
+
+  function exitOfflineMode(silent = false) {
+    if (!navigator.onLine) {
+      showToast('Internet is still off — staying in Offline Mode');
+      return;
+    }
+    offlineMode = false;
+    manualOfflineLock = false;
+    updateOfflineButtonUI();
+    switchView('library');
+    if (!silent) showToast('Back online — full studio restored!');
+  }
+
+  function renderOfflineView() {
+    const badge = $('offline-badge-text');
+    const sub = $('offline-subtitle');
+    const netEl = $('offline-net-status');
+    const exitBtn = $('offline-exit-btn');
+
+    if (badge) {
+      if (offlineReason === 'auto-offline') badge.textContent = 'Auto Offline • No Internet';
+      else if (offlineReason === 'auto-slow') badge.textContent = 'Auto Offline • Slow Network';
+      else badge.textContent = 'Offline Mode • Shortcut Active';
+    }
+    if (sub) {
+      sub.textContent = navigator.onLine
+        ? 'Viewing clean Offline Mode. Only songs downloaded to app storage play here — tap Exit Offline Mode anytime to return.'
+        : 'No internet detected. Enjoy your downloaded songs directly from app storage with full lyrics & themes.';
+    }
+    if (netEl) {
+      const poor = detectPoorNetwork();
+      netEl.textContent = !navigator.onLine ? 'No Internet' : poor === 'auto-slow' ? 'Slow (2G)' : 'Internet On';
+    }
+    if (exitBtn) {
+      exitBtn.disabled = false;
+      exitBtn.innerHTML = navigator.onLine
+        ? '<span class="material-icons-round" style="font-size: 1.05rem;">wifi</span><span>Exit Offline Mode</span>'
+        : '<span class="material-icons-round" style="font-size: 1.05rem;">wifi_off</span><span>Waiting for Internet</span>';
+    }
+
+    let totalBytes = 0;
+    for (const v of offlineIndex.values()) totalBytes += v.size || 0;
+    if ($('offline-saved-count')) $('offline-saved-count').textContent = `${offlineIndex.size} / ${SONGS.length}`;
+    if ($('offline-storage-used')) $('offline-storage-used').textContent = `${(totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+
+    document.querySelectorAll('[data-offline-filter]').forEach((b) => {
+      b.setAttribute('aria-pressed', b.dataset.offlineFilter === offlineFilter ? 'true' : 'false');
+    });
+
+    const q = searchQuery.trim().toLowerCase();
+    const savedTracks = SONGS.filter((s) => {
+      if (!offlineIndex.has(s.id)) return false;
+      if (offlineFilter === 'liked' && !state.favorites.includes(s.id)) return false;
+      if (offlineFilter === 'special' && !s.special) return false;
+      if (!q) return true;
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.artist.toLowerCase().includes(q) ||
+        s.movie.toLowerCase().includes(q)
+      );
+    });
+
+    const box = $('offline-songs-container');
+    if (!box) return;
+    if (!savedTracks.length) {
+      const hasAny = offlineIndex.size > 0;
+      box.innerHTML = `
+        <div class="offline-empty-card">
+          <span class="material-icons-round" style="font-size: 2.6rem; color: var(--accent);">cloud_download</span>
+          <h2 style="margin: 0.45rem 0 0.35rem; font-size: 1.1rem;">${hasAny ? 'No matching saved songs' : 'Your Offline Vault is Empty'}</h2>
+          <p style="margin: 0 auto 1rem; max-width: 420px; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+            ${hasAny
+              ? 'Try clearing your search or switching the Offline filter tab above.'
+              : 'When internet is available, exit Offline Mode and tap the Download button on any song card to save it into app storage.'}
+          </p>
+          ${navigator.onLine && !hasAny ? '<button type="button" class="pill-btn pill-btn-primary" id="offline-empty-exit-btn"><span class="material-icons-round">wifi</span><span>Go Online &amp; Download Songs</span></button>' : ''}
+        </div>
+      `;
+      return;
+    }
+
+    box.innerHTML = savedTracks.map((t, i) => {
+      const meta = offlineIndex.get(t.id);
+      const mb = meta ? `${(meta.size / (1024 * 1024)).toFixed(1)} MB` : '';
+      const isPlaying = currentTrackIndex >= 0 && SONGS[currentTrackIndex].id === t.id;
+      const isFav = state.favorites.includes(t.id);
+      return `
+        <div class="offline-row${isPlaying ? ' is-playing' : ''}" data-offline-song-id="${t.id}">
+          <span class="offline-index">${i + 1}</span>
+          <div class="track-art" style="width: 44px; height: 44px; background: ${t.gradient};" data-off-action="play">
+            <span class="material-icons-round">${isPlaying && !audio.paused ? 'graphic_eq' : 'play_arrow'}</span>
+          </div>
+          <div class="track-meta" data-off-action="play" style="cursor: pointer;">
+            <p class="track-title">${escapeHtml(t.title)}</p>
+            <p class="track-artist">${escapeHtml(t.artist)} &bull; ${escapeHtml(t.movie)}</p>
+          </div>
+          <span class="offline-size-tag">${mb}</span>
+          <button type="button" class="action-icon-btn${isFav ? ' is-active' : ''}" data-off-action="fav" aria-label="Like ${escapeHtml(t.title)}" title="Like">
+            <span class="material-icons-round" style="font-size: 1.05rem;">${isFav ? 'favorite' : 'favorite_border'}</span>
+          </button>
+          <button type="button" class="action-icon-btn" data-off-action="delete" aria-label="Remove ${escapeHtml(t.title)} from offline" title="Delete from Offline Vault">
+            <span class="material-icons-round" style="font-size: 1.05rem; color: var(--danger);">delete_outline</span>
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
+
   function getNextTrackIndex() {
     if (currentQueue.length > 0) {
       const qId = currentQueue[0];
       return SONGS.findIndex((s) => s.id === qId);
+    }
+    if (offlineMode) {
+      const saved = SONGS.map((s, i) => (offlineIndex.has(s.id) ? i : -1)).filter((i) => i >= 0);
+      if (!saved.length) return -1;
+      if (state.shuffle) return saved[Math.floor(Math.random() * saved.length)];
+      const curPos = saved.indexOf(currentTrackIndex);
+      return saved[(curPos + 1) % saved.length];
     }
     if (state.shuffle) {
       return Math.floor(Math.random() * SONGS.length);
@@ -581,22 +876,50 @@
     playTrackAtIndex(idx);
   }
 
-  function playTrackAtIndex(idx) {
+  async function playTrackAtIndex(idx) {
     const track = SONGS[idx];
     if (!track) return;
+
+    if (offlineMode && !offlineIndex.has(track.id)) {
+      showToast('In Offline Mode — only downloaded songs can play');
+      return;
+    }
+
     currentTrackIndex = idx;
     retryCount = 0;
     abA = null;
     abB = null;
-
-    // Free all network bandwidth for the newly selected track immediately
     cancelPreload();
 
-    audio.src = track.src;
+    // Play from local IndexedDB Blob when offline or in Offline Mode
+    if (offlineMode || (!navigator.onLine && offlineIndex.has(track.id))) {
+      try {
+        const rec = await getOfflineRecord(track.id);
+        if (!rec || !rec.blob) {
+          showToast('Saved track missing from storage');
+          return;
+        }
+        if (currentObjectUrl) {
+          URL.revokeObjectURL(currentObjectUrl);
+          currentObjectUrl = null;
+        }
+        currentObjectUrl = URL.createObjectURL(rec.blob);
+        audio.src = currentObjectUrl;
+      } catch {
+        showToast('Could not read saved song');
+        return;
+      }
+    } else {
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = null;
+      }
+      audio.src = track.src;
+    }
+
     audio.playbackRate = state.speed || 1;
     audio.volume = state.volume ?? 0.8;
 
-    // Fire audio.play() immediately before WebAudio/UI work for fastest start
     const p = audio.play();
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
@@ -604,7 +927,6 @@
       });
     }
 
-    // Update UI & stats after starting audio request
     updateABUI();
     state.playCounts[track.id] = (state.playCounts[track.id] || 0) + 1;
     state.recent = [track.id, ...state.recent.filter((x) => x !== track.id)].slice(0, 30);
@@ -614,12 +936,14 @@
     updateMediaSession(track);
     fetchLyricsForTrack(track);
     updatePlayingCardHighlight(track.id);
+    if (offlineMode) renderOfflineView();
     renderCounts();
 
-    // Only warm metadata of next track after active track buffers smoothly
-    preloadTimer = setTimeout(() => {
-      if (audio.readyState >= 3) preloadNextSong();
-    }, 6000);
+    if (!offlineMode) {
+      preloadTimer = setTimeout(() => {
+        if (audio.readyState >= 3) preloadNextSong();
+      }, 6000);
+    }
   }
 
   function togglePlayPause() {
@@ -640,21 +964,27 @@
     if (currentQueue.length > 0) {
       const nextId = currentQueue.shift();
       renderQueue();
-      playTrackById(nextId);
-      return;
+      if (!offlineMode || offlineIndex.has(nextId)) {
+        playTrackById(nextId);
+        return;
+      }
     }
-    if (state.shuffle) {
-      const idx = Math.floor(Math.random() * SONGS.length);
-      playTrackAtIndex(idx);
-      return;
-    }
-    const nextIdx = (currentTrackIndex + 1) % SONGS.length;
-    playTrackAtIndex(nextIdx);
+    const nextIdx = getNextTrackIndex();
+    if (nextIdx >= 0) playTrackAtIndex(nextIdx);
+    else showToast('No saved songs in Offline Mode yet');
   }
 
   function playPrev() {
     if (audio.currentTime > 3) {
       audio.currentTime = 0;
+      return;
+    }
+    if (offlineMode) {
+      const saved = SONGS.map((s, i) => (offlineIndex.has(s.id) ? i : -1)).filter((i) => i >= 0);
+      if (!saved.length) return;
+      const pos = saved.indexOf(currentTrackIndex);
+      const prevIdx = saved[pos <= 0 ? saved.length - 1 : pos - 1];
+      playTrackAtIndex(prevIdx);
       return;
     }
     const prevIdx = currentTrackIndex <= 0 ? SONGS.length - 1 : currentTrackIndex - 1;
@@ -986,6 +1316,10 @@
   function createSongCardHTML(track, options = {}) {
     const isPlaying = currentTrackIndex >= 0 && SONGS[currentTrackIndex].id === track.id;
     const isFav = state.favorites.includes(track.id);
+    const isSaved = offlineIndex.has(track.id);
+    const isDl = downloadingIds.has(track.id);
+    const dlIcon = isDl ? 'hourglass_top' : isSaved ? 'offline_pin' : 'download_for_offline';
+    const dlTitle = isDl ? 'Downloading...' : isSaved ? 'Saved Offline (tap to remove)' : 'Download for Offline Mode';
     return `
       <article class="song-card${isPlaying ? ' is-playing' : ''}" data-song-id="${track.id}">
         <div class="song-card-top">
@@ -1001,6 +1335,9 @@
         <div class="song-card-actions">
           <span class="genre-pill">${escapeHtml(track.genre)}</span>
           <div style="display: flex; align-items: center; gap: 0.15rem;">
+            <button type="button" class="action-icon-btn${isSaved ? ' is-active' : ''}" data-action="download" aria-label="${dlTitle}" title="${dlTitle}">
+              <span class="material-icons-round" style="font-size: 1.05rem;">${dlIcon}</span>
+            </button>
             <button type="button" class="action-icon-btn${isFav ? ' is-active' : ''}" data-action="fav" aria-label="Favorite ${escapeHtml(track.title)}" title="Like">
               <span class="material-icons-round" style="font-size: 1.05rem;">${isFav ? 'favorite' : 'favorite_border'}</span>
             </button>
@@ -1078,6 +1415,7 @@
     if ($('count-library')) $('count-library').textContent = SONGS.length;
     if ($('count-favorites')) $('count-favorites').textContent = state.favorites.length;
     if ($('count-recent')) $('count-recent').textContent = state.recent.length;
+    if ($('count-offline')) $('count-offline').textContent = offlineIndex.size;
     renderSidebarPlaylists();
   }
 
@@ -1098,21 +1436,28 @@
   }
 
   function switchView(viewName, collectionMeta = null) {
+    if (offlineMode && viewName !== 'offline') {
+      viewName = 'offline';
+    }
     activeView = viewName;
     $('view-library').hidden = viewName !== 'library';
     $('view-collection').hidden = viewName !== 'collection';
     $('view-stats').hidden = viewName !== 'stats';
     $('view-about').hidden = viewName !== 'about';
+    if ($('view-offline')) $('view-offline').hidden = viewName !== 'offline';
 
     document.querySelectorAll('.sidebar .nav-btn').forEach((btn) => {
       const v = btn.dataset.view;
-      const isCurrent = (v && v === viewName && viewName !== 'collection') ||
+      const isCurrent = (viewName === 'offline' && btn.id === 'sidebar-offline-btn') ||
+        (v && v === viewName && viewName !== 'collection') ||
         (viewName === 'collection' && v === collectionMeta?.type);
       if (isCurrent) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
 
-    if (viewName === 'collection' && collectionMeta) {
+    if (viewName === 'offline') {
+      renderOfflineView();
+    } else if (viewName === 'collection' && collectionMeta) {
       activeCollection = collectionMeta;
       renderCollection();
     } else if (viewName === 'stats') {
@@ -1328,10 +1673,104 @@
   // Event Wiring
   // =========================================================================
   function wireEvents() {
-    // Theme swatches
-    document.querySelectorAll('.theme-swatch').forEach((btn) => {
-      btn.addEventListener('click', () => applyTheme(btn.dataset.themePick));
+    // Global tactile ripple effect on button/card clicks
+    document.addEventListener('pointerdown', (e) => {
+      const target = e.target.closest('button, .pill-btn, .nav-btn, .quick-pick-card, .mix-card, .genre-chip, .viz-chip, .theme-swatch, .mbn-btn, .panel-tab, .special-track-row, .ctrl-btn, .action-icon-btn, .play-master-btn, .icon-btn-sm');
+      if (!target || target.disabled) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const ripple = document.createElement('span');
+      ripple.className = 'ui-ripple';
+      const size = Math.max(rect.width, rect.height);
+      ripple.style.width = `${size}px`;
+      ripple.style.height = `${size}px`;
+      ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+      ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+      target.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 500);
     });
+
+    // Theme swatches (sidebar + Offline Mode theme bar)
+    document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyTheme(btn.dataset.themePick);
+        showToast(`Theme: ${btn.textContent.trim() || btn.getAttribute('aria-label') || btn.dataset.themePick}`);
+      });
+    });
+
+    // Offline Mode shortcut & controls
+    const toggleOffline = () => {
+      if (offlineMode) exitOfflineMode();
+      else enterOfflineMode('manual');
+    };
+    $('offline-toggle-btn').addEventListener('click', toggleOffline);
+    $('sidebar-offline-btn').addEventListener('click', () => {
+      if (!offlineMode) enterOfflineMode('manual');
+      else switchView('offline');
+    });
+    $('offline-exit-btn').addEventListener('click', () => exitOfflineMode());
+    $('offline-shuffle-btn').addEventListener('click', () => {
+      const saved = SONGS.filter((s) => offlineIndex.has(s.id));
+      if (!saved.length) {
+        showToast('No saved songs to shuffle yet');
+        return;
+      }
+      state.shuffle = true;
+      $('shuffle-btn').setAttribute('aria-pressed', 'true');
+      $('zen-shuffle-btn').setAttribute('aria-pressed', 'true');
+      saveState();
+      playTrackById(saved[Math.floor(Math.random() * saved.length)].id);
+    });
+    $('offline-clear-all-btn').addEventListener('click', async () => {
+      if (!offlineIndex.size) return;
+      await clearAllOfflineRecords();
+      offlineIndex.clear();
+      renderCounts();
+      renderSongs();
+      renderOfflineView();
+      showToast('Cleared all saved offline songs');
+    });
+    document.querySelectorAll('[data-offline-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        offlineFilter = btn.dataset.offlineFilter;
+        renderOfflineView();
+      });
+    });
+    $('offline-songs-container').addEventListener('click', (e) => {
+      if (e.target.closest('#offline-empty-exit-btn')) {
+        exitOfflineMode();
+        return;
+      }
+      const row = e.target.closest('.offline-row');
+      if (!row) return;
+      const id = Number(row.dataset.offlineSongId);
+      const actBtn = e.target.closest('[data-off-action]');
+      const act = actBtn ? actBtn.dataset.offAction : 'play';
+      if (act === 'play') playTrackById(id);
+      else if (act === 'fav') {
+        toggleFavorite(id);
+        renderOfflineView();
+      } else if (act === 'delete') deleteOfflineSong(id);
+    });
+
+    // Automatic Offline / Poor Network listeners
+    window.addEventListener('offline', () => {
+      if (!offlineMode) enterOfflineMode('auto-offline');
+      else renderOfflineView();
+    });
+    window.addEventListener('online', () => {
+      if (offlineMode && !manualOfflineLock) exitOfflineMode();
+      else if (offlineMode) renderOfflineView();
+    });
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && typeof conn.addEventListener === 'function') {
+      conn.addEventListener('change', () => {
+        const poor = detectPoorNetwork();
+        if (poor && !offlineMode) enterOfflineMode(poor);
+        else if (!poor && offlineMode && !manualOfflineLock) exitOfflineMode();
+        else if (offlineMode) renderOfflineView();
+      });
+    }
 
     // Sidebar nav
     document.querySelector('.sidebar').addEventListener('click', (e) => {
@@ -1379,14 +1818,24 @@
         const tab = btn.dataset.mbn;
         if (tab === 'home') {
           setPanelOpen(false);
-          switchView('library');
+          if (offlineMode) {
+            offlineFilter = 'all';
+            renderOfflineView();
+          } else {
+            switchView('library');
+          }
         } else if (tab === 'search') {
           setPanelOpen(false);
-          switchView('library');
+          if (!offlineMode) switchView('library');
           $('search-input').focus();
         } else if (tab === 'liked') {
           setPanelOpen(false);
-          switchView('collection', { type: 'favorites' });
+          if (offlineMode) {
+            offlineFilter = 'liked';
+            renderOfflineView();
+          } else {
+            switchView('collection', { type: 'favorites' });
+          }
         } else if (tab === 'studio') {
           setPanelOpen(true);
         }
@@ -1399,8 +1848,12 @@
       searchQuery = e.target.value;
       clearTimeout(searchDebounce);
       searchDebounce = setTimeout(() => {
-        if (activeView !== 'library') switchView('library');
-        renderSongs();
+        if (offlineMode) {
+          renderOfflineView();
+        } else {
+          if (activeView !== 'library') switchView('library');
+          renderSongs();
+        }
       }, 80);
     });
     $('genre-chips').addEventListener('click', (e) => {
@@ -1471,6 +1924,10 @@
         const actionBtn = e.target.closest('[data-action]');
         const action = actionBtn ? actionBtn.dataset.action : 'play';
         if (action === 'play') playTrackById(id);
+        else if (action === 'download') {
+          if (offlineIndex.has(id)) deleteOfflineSong(id);
+          else downloadSongOffline(id);
+        }
         else if (action === 'fav') toggleFavorite(id);
         else if (action === 'queue') {
           currentQueue.push(id);
@@ -2005,6 +2462,10 @@
 
     const handleTransientError = () => {
       if (currentTrackIndex < 0) return;
+      if (!navigator.onLine) {
+        if (!offlineMode) enterOfflineMode('auto-offline');
+        return;
+      }
       if (retryCount < 2) {
         retryCount++;
         const src = SONGS[currentTrackIndex].src;
@@ -2036,11 +2497,18 @@
   // =========================================================================
   // Init
   // =========================================================================
-  function init() {
+  async function init() {
     applyTheme(state.theme);
     updateDeviceMode();
     updateGreeting();
     initIntroGate();
+
+    // Register Service Worker on HTTP/HTTPS websites so site shell opens offline
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    await loadOfflineIndex();
 
     // Desktop starts with Studio panel open; Tablet/Mobile starts closed
     setPanelOpen(window.innerWidth > 1120);
@@ -2069,6 +2537,12 @@
     renderQueue();
     wireEvents();
     startVisualizerLoop();
+
+    // Only auto-activate Offline Mode on startup if offline or very poor network
+    const poor = detectPoorNetwork();
+    if (poor) {
+      enterOfflineMode(poor, true);
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);
